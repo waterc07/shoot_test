@@ -38,10 +38,10 @@ static Dr16RemoteControl dr16(0.05f);
 static void dr16RxCallback(uint8_t *buffer, uint16_t length)
 {
     if (buffer == nullptr) {
-        return; // 兼容 drv_uart.c 的 ErrorCallback(NULL,0)
+        return;
     }
     if (length < 18) {
-        return; // 数据不足一帧，丢弃
+        return;
     }
 
     const uint8_t *latestFrame = buffer + (length - 18);
@@ -49,57 +49,52 @@ static void dr16RxCallback(uint8_t *buffer, uint16_t length)
 }
 
 /* ==================== 单发参数（8 弹位） ==================== */
-static constexpr fp32 revStep = 0.125f;     // 1/8 圈 = π/4
-static constexpr fp32 revEps = 0.010f;      // 到位圈数误差
-static constexpr fp32 speedEps = 0.6f;      // 到位速度阈值 rad/s
+static constexpr fp32 revStep  = 0.125f; // 1/8 圈 = π/4
+static constexpr fp32 revEps   = 0.010f; // 到位圈数误差
+static constexpr fp32 speedEps = 0.6f;   // 到位速度阈值 rad/s
 
 /* ==================== 上电校准零点（正转撞限位） ==================== */
-static constexpr fp32 calibTorque = +1.0f;       // 正转（与供弹方向一致）
-static constexpr fp32 calibSpeedTh = 0.4f;       // “卡住”速度阈值
-static constexpr uint32_t calibHoldTicks = 200;  // 200ms@1kHz
+static constexpr fp32 calibTorque        = +20.0f; // openloopControl控制值
+static constexpr fp32 calibSpeedTh       = 0.4f;   // “卡住”速度阈值
+static constexpr uint32_t calibHoldTicks = 200;    // 200ms@1kHz
+static fp32 zero_angle                   = 0.0f;
 
 /* ==================== 卡弹检测与解卡 ==================== */
-static constexpr fp32 jamSpeedTh = 0.4f;
+static constexpr fp32 jamSpeedTh       = 0.4f;
 static constexpr fp32 jamTorqueRatioTh = 0.85f;
 static constexpr uint32_t jamHoldTicks = 120;
 
-static constexpr fp32 unjamTorque = -1.2f;       // 解卡反转
+static constexpr fp32 unjamTorque    = -1.2f; // 解卡反转
 static constexpr uint32_t unjamTicks = 80;
 
 /* ==================== 摩擦轮（3508） ==================== */
 static constexpr fp32 fricTargetSpeed = 600.0f;
-static constexpr fp32 fricRampStep = 30.0f;
+static constexpr fp32 fricRampStep    = 30.0f;
 
-/* ==================== 2325 串级 PID ==================== */
+/* ==================== 2006 串级 PID ==================== */
 static CascadePID::PIDParam feederOuterParam = {
     .Kp = 8.0f, .Ki = 0.0f, .Kd = 0.0f,
-    .outputLimit = 20.0f,         // 外环输出：目标角速度 rad/s
-    .intergralLimit = 0.0f
-};
+    .outputLimit    = 20.0f, // 外环输出：目标角速度 rad/s
+    .intergralLimit = 0.0f};
 
 static CascadePID::PIDParam feederInnerParam = {
     .Kp = 0.35f, .Ki = 0.0f, .Kd = 0.0f,
-    .outputLimit = 5.0f,          // 内环输出：扭矩 Nm（应 <= dm2325Tmax）
-    .intergralLimit = 0.0f
-};
+    .outputLimit    = 5.0f, // 内环输出：扭矩 Nm（应 <= dm2325Tmax）
+    .intergralLimit = 0.0f};
 
 static CascadePID feederCascade(feederOuterParam, feederInnerParam);
 
 /* ==================== 3508 PID ==================== */
 static SimplePID::PIDParam pid3508Param = {
-    .Kp = 40.0f, .Ki = 5.0f, .Kd = 0.0f,
-    .outputLimit = 8000.0f,
-    .intergralLimit = 2000.0f
-};
+    .Kp = 40.0f, .Ki = 5.0f, .Kd = 0.0f, .outputLimit = 8000.0f, .intergralLimit = 2000.0f};
 
 static SimplePID pid3508L(SimplePID::PID_POSITION, pid3508Param);
 static SimplePID pid3508R(SimplePID::PID_POSITION, pid3508Param);
 
 /* ==================== 电机对象 ==================== */
 /* 注意：dm2325Tmax 必须与你达妙助手里 TMAX 配置一致 */
-static constexpr fp32 dm2325Tmax = 5.0f;
 
-static MotorDM2325 motor2325(0x01, 0x00, M_PI, 50.0f, dm2325Tmax, &feederCascade);
+static MotorM2006 motor2006(7, &feederCascade, 0, 1);
 static MotorM3508 motor3508L(6, &pid3508L, 0, 1);
 static MotorM3508 motor3508R(7, &pid3508R, 0, 1);
 
@@ -113,15 +108,15 @@ enum ShootState : uint8_t {
 
 static ShootState shootState = stateCalibrating;
 
-/* ==================== 运行变量（camelCase） ==================== */
+/* ==================== 运行变量==================== */
 static fp32 feederTargetRev = 0.0f;
-static fp32 fricCmdSpeed = 0.0f;
+static fp32 fricCmdSpeed    = 0.0f;
 
-static bool frictionOn = false;
+static bool frictionOn    = false;
 static bool feederEnabled = false;
 
 static uint32_t calibCounter = 0;
-static uint32_t jamCounter = 0;
+static uint32_t jamCounter   = 0;
 static uint32_t unjamCounter = 0;
 
 static fp32 lastTorqueCmd = 0.0f;
@@ -146,14 +141,14 @@ extern "C" void test_task(void *argument)
         /* 掉线保护：100ms 未更新就认为断连（dvc_remotecontrol.cpp 内部判定） */
         bool isDr16Connected = dr16.isDr16RemoteControlConnected();
         if (!isDr16Connected) {
-            frictionOn = false;
+            frictionOn    = false;
             feederEnabled = false;
         } else {
             auto leftSwitch = dr16.getLeftSwitchStatus();
             if (leftSwitch == Dr16RemoteControl::SWITCH_ERROR) {
                 leftSwitch = Dr16RemoteControl::SWITCH_UP;
             }
-            frictionOn = (leftSwitch != Dr16RemoteControl::SWITCH_UP);
+            frictionOn    = (leftSwitch != Dr16RemoteControl::SWITCH_UP);
             feederEnabled = (leftSwitch == Dr16RemoteControl::SWITCH_DOWN);
         }
 
@@ -183,38 +178,38 @@ extern "C" void test_task(void *argument)
         /* ==================== 2325 状态机 ==================== */
         switch (shootState) {
 
-            case stateCalibrating:
-            {
+            case stateCalibrating: {
                 /* 上电校准：正转推限位；摩擦轮目标已强制为0 */
-                motor2325.openloopControl(calibTorque);
+                motor2006.openloopControl(calibTorque);
                 lastTorqueCmd = calibTorque;
 
-                fp32 currentSpeed = motor2325.getCurrentAngularVelocity();
-                if (fabsf(currentSpeed) < calibSpeedTh) calibCounter++;
-                else calibCounter = 0;
+                fp32 currentSpeed = motor2006.getCurrentAngularVelocity();
+                if (fabsf(currentSpeed) < calibSpeedTh)
+                    calibCounter++;
+                else
+                    calibCounter = 0;
 
                 /* 连续低速 -> 撞限位 -> 置零 */
                 if (calibCounter >= calibHoldTicks) {
-                    motor2325.setMotorZeroPosition();
-                    motor2325.resetCurrentRevolutionsToZero();
+                    //zero_angle = motor2006.getCurrentAngle();
+                    motor2006.resetCurrentRevolutionsToZero();
                     feederTargetRev = 0.0f;
 
                     calibCounter = 0;
-                    jamCounter = 0;
+                    jamCounter   = 0;
                     unjamCounter = 0;
 
                     shootState = stateIdle;
                 }
             } break;
 
-            case stateIdle:
-            {
-                jamCounter = 0;
+            case stateIdle: {
+                jamCounter    = 0;
                 lastTorqueCmd = 0.0f;
 
                 /* 未允许拨弹或摩擦轮未开：拨弹轮停止 */
                 if (!feederEnabled || !frictionOn) {
-                    motor2325.openloopControl(0.0f);
+                    motor2006.openloopControl(0.0f);
                     break;
                 }
 
@@ -223,19 +218,18 @@ extern "C" void test_task(void *argument)
                     feederTargetRev += (+revStep);
                     shootState = stateFeeding;
                 } else {
-                    motor2325.openloopControl(0.0f);
+                    motor2006.openloopControl(0.0f);
                 }
             } break;
 
-            case stateFeeding:
-            {
+            case stateFeeding: {
                 /* 串级闭环：输入目标圈数，输出扭矩指令 */
-                fp32 torqueCmd = motor2325.revolutionsClosedloopControl(feederTargetRev);
-                lastTorqueCmd = torqueCmd;
+                fp32 torqueCmd = motor2006.revolutionsClosedloopControl(feederTargetRev);
+                lastTorqueCmd  = torqueCmd;
 
-                fp32 currentRev = motor2325.getCurrentRevolutions();
-                fp32 currentSpeed = motor2325.getCurrentAngularVelocity();
-                fp32 revError = feederTargetRev - currentRev;
+                fp32 currentRev   = motor2006.getCurrentRevolutions();
+                fp32 currentSpeed = motor2006.getCurrentAngularVelocity();
+                fp32 revError     = feederTargetRev - currentRev;
 
                 /* 到位判定：位置误差小 + 速度低 */
                 if (fabsf(revError) < revEps && fabsf(currentSpeed) < speedEps) {
@@ -246,43 +240,44 @@ extern "C" void test_task(void *argument)
 
                 /* 卡弹检测：低速 + 扭矩指令接近上限（近似） */
                 bool jamCond = (fabsf(currentSpeed) < jamSpeedTh) &&
-                               (fabsf(lastTorqueCmd) > (jamTorqueRatioTh * dm2325Tmax));
+                               (fabsf(lastTorqueCmd) > (jamTorqueRatioTh * feederInnerParam.outputLimit));
 
-                if (jamCond) jamCounter++;
-                else jamCounter = 0;
+                if (jamCond)
+                    jamCounter++;
+                else
+                    jamCounter = 0;
 
                 if (jamCounter >= jamHoldTicks) {
-                    jamCounter = 0;
+                    jamCounter   = 0;
                     unjamCounter = 0;
-                    shootState = stateUnjamming;
+                    shootState   = stateUnjamming;
                 }
             } break;
 
             case stateUnjamming:
-            default:
-            {
+            default: {
                 /* 解卡：反向推一段时间，再回去继续完成这发 */
-                motor2325.openloopControl(unjamTorque);
+                motor2006.openloopControl(unjamTorque);
                 lastTorqueCmd = unjamTorque;
 
                 unjamCounter++;
                 if (unjamCounter >= unjamTicks) {
                     unjamCounter = 0;
-                    shootState = stateFeeding;
+                    shootState   = stateFeeding;
                 }
             } break;
         }
 
         /* ==================== CAN 发送 ==================== */
 
-        /* 2325 独立发送 */
+        /* 2006 独立发送 */
         {
-            uint32_t mb2325;
+            uint32_t mb2006;
             HAL_CAN_AddTxMessage(
                 &hcan1,
-                motor2325.getMotorControlHeader(),
-                motor2325.getMotorControlData(),
-                &mb2325);
+                motor2006.getMotorControlHeader(),
+                motor2006.getMotorControlData(),
+                &mb2006);
         }
 
         /* 两个 3508 合并发送（依赖 operator+ 的实现：同一帧装入两个电机电流） */
@@ -303,7 +298,7 @@ extern "C" void test_task(void *argument)
 /* CAN 接收回调：更新电机反馈 */
 extern "C" void can1RxCallback(can_rx_message_t *msg)
 {
-    motor2325.decodeCanRxMessageFromISR(msg);
+    motor2006.decodeCanRxMessageFromISR(msg);
     motor3508L.decodeCanRxMessageFromISR(msg);
     motor3508R.decodeCanRxMessageFromISR(msg);
 }
