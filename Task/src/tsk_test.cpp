@@ -20,10 +20,10 @@
 
 /* ==================== 遥控器 ====================== */
 Dr16RemoteControl dr16;
-static bool rc_ready = false;   // ★ 安全门：遥控器是否已就绪
+static bool rc_ready = false;   // 
 
 /* ==================== 目标速度 rad/s ====================== */
-fp32 tar2006 = -20.0f;      // DM2006 拨弹轮
+fp32 tar2006 = 16*M_PI/4.0f;      // DM2006 拨弹轮，16Hz
 fp32 tarL    = 600.0f;     // 左摩擦轮
 fp32 tarR    = -600.0f;    // 右摩擦轮
 
