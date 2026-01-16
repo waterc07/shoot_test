@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file           : tsk_test.cpp
- * @brief          : DM2325 + 2×M3508 遥控器安全控制测试
+ * @brief          : DM2006 + 2×M3508 遥控器安全控制测试
  * @note
  *  - 遥控器未 ready → 所有电机强制停
  *  - 右三档 DOWN    → 所有电机停
@@ -23,14 +23,14 @@ Dr16RemoteControl dr16;
 static bool rc_ready = false;   // ★ 安全门：遥控器是否已就绪
 
 /* ==================== 目标速度 rad/s ====================== */
-fp32 tar2325 = -20.0f;      // DM2325 拨弹轮
+fp32 tar2006 = -20.0f;      // DM2006 拨弹轮
 fp32 tarL    = 600.0f;     // 左摩擦轮
 fp32 tarR    = -600.0f;    // 右摩擦轮
 
 /* ==================== PID 参数 ====================== */
 
-/* ---- DM2325 速度 PID（输出 torque） ---- */
-SimplePID::PIDParam pid_2325_param = {
+/* ---- DM2006速度 PID（输出 torque） ---- */
+SimplePID::PIDParam pid_2006_param = {
     .Kp = 4.0f,
     .Ki = 1.0f,
     .Kd = 0.0f,
@@ -38,7 +38,7 @@ SimplePID::PIDParam pid_2325_param = {
     .intergralLimit = 1.0f
 };
 /* ⚠️ 速度环必须用 PID_DELTA */
-SimplePID pid2325(SimplePID::PID_DELTA, pid_2325_param);
+SimplePID pid2006(SimplePID::PID_DELTA, pid_2006_param);
 
 /* ---- M3508 速度 PID（输出电流） ---- */
 SimplePID::PIDParam pid_3508_param_L = {
@@ -61,15 +61,8 @@ SimplePID pid3508_R(SimplePID::PID_POSITION, pid_3508_param_R);
 
 /* ==================== 电机对象 ====================== */
 
-/* ---- DM2325（MIT 参数必须与调试助手一致） ---- */
-MotorDM2325 motor2325(
-    0x01,
-    0x00,
-    12.5f,     // PMAX
-    200.0f,    // VMAX
-    10.0f,     // TMAX
-    &pid2325
-);
+/* ---- DM2006（MIT 参数必须与调试助手一致） ---- */
+MotorM2006 motor2006(1, &pid2006, 0, 1);
 
 /* ---- 两个 3508 ---- */
 MotorM3508 motor3508_L(6, &pid3508_L, 0, 1);
@@ -101,7 +94,7 @@ extern "C" void test_task(void *argument)
          * ========================================================= */
         if (!rc_ready) {
 
-            motor2325.openloopControl(0.0f);
+            motor2006.openloopControl(0.0f);
             motor3508_L.openloopControl(0.0f);
             motor3508_R.openloopControl(0.0f);
 
@@ -110,8 +103,8 @@ extern "C" void test_task(void *argument)
                 uint32_t mb;
                 HAL_CAN_AddTxMessage(
                     &hcan1,
-                    motor2325.getMotorControlHeader(),
-                    motor2325.getMotorControlData(),
+                    motor2006.getMotorControlHeader(),
+                    motor2006.getMotorControlData(),
                     &mb
                 );
             }
@@ -134,39 +127,39 @@ extern "C" void test_task(void *argument)
         dr16.updateEvent();
         auto rs = dr16.getRightSwitchStatus();
 
-        fp32 cmd2325 = 0.0f;
+        fp32 cmd2006 = 0.0f;
         fp32 cmdL    = 0.0f;
         fp32 cmdR    = 0.0f;
 
         if (rs == Dr16RemoteControl::SWITCH_DOWN) {
             // DOWN → 全停
-            cmd2325 = 0.0f;
+            cmd2006 = 0.0f;
             cmdL    = 0.0f;
             cmdR    = 0.0f;
         }
         else {
             // MID / UP → 允许转动
-            cmd2325 = tar2325;
+            cmd2006 = tar2006;
             cmdL    = tarL;
             cmdR    = tarR;
         }
 
         /* ================= 电机控制 ================= */
 
-        motor2325.angularVelocityClosedloopControl(cmd2325);
+        motor2006.angularVelocityClosedloopControl(cmd2006);
         motor3508_L.angularVelocityClosedloopControl(cmdL);
         motor3508_R.angularVelocityClosedloopControl(cmdR);
 
         /* ================= CAN 发送 ================= */
 
-        // DM2325
+        // 
         {
-            uint32_t mb2325;
+            uint32_t mb2006;
             HAL_CAN_AddTxMessage(
                 &hcan1,
-                motor2325.getMotorControlHeader(),
-                motor2325.getMotorControlData(),
-                &mb2325
+                motor2006.getMotorControlHeader(),
+                motor2006.getMotorControlData(),
+                &mb2006
             );
         }
 
@@ -189,7 +182,7 @@ extern "C" void test_task(void *argument)
 /* ==================== CAN 接收回调 ====================== */
 extern "C" void can1RxCallback(can_rx_message_t *msg)
 {
-    motor2325.decodeCanRxMessageFromISR(msg);
+    motor2006.decodeCanRxMessageFromISR(msg);
     motor3508_L.decodeCanRxMessageFromISR(msg);
     motor3508_R.decodeCanRxMessageFromISR(msg);
 }

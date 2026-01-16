@@ -141,6 +141,7 @@ public:
     bool decodeCanRxMessage(const can_rx_message_t &rxMessage) override;
 };
 
+using MotorM2006 = MotorM3508; // M2006 电机与 GM6020 电机完全相同，直接使用别名
 /**
  * @brief 达妙DMJ4310电机类
  * @note 请使用达妙电机默认固件，本类基于MIT模式单力矩输出控制帧，其余计算(如PID)在stm32上实现
