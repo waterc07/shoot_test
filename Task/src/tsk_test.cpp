@@ -21,14 +21,14 @@ fp32 tarR    = -500.0f;
 /* ==================== PID 参数 ====================== */
 
 /* ---- DM2325 的速度 PID（输出 torque） ---- */
-SimplePID::PIDParam pid_2325_param = {
+SimplePID::PIDParam pid_2006_param = {
     .Kp = 1.0f,
     .Ki = 0.0f,
     .Kd = 0.00f,
     .outputLimit = 5.0f,     // MIT 扭矩最大 5 Nm
     .intergralLimit = 1.0f
 };
-SimplePID pid2325(SimplePID::PID_POSITION, pid_2325_param);
+SimplePID pid2006(SimplePID::PID_POSITION, pid_2006_param);
 
 /* ---- M3508 的速度 PID（输出电流） ---- */
 SimplePID::PIDParam pid_3508_param_L = {
@@ -51,19 +51,11 @@ SimplePID::PIDParam pid_3508_param_R = {
 SimplePID pid3508_R(SimplePID::PID_POSITION, pid_3508_param_R);
 
 
-/* ==================== DM2325 ====================== */
-MotorDM2325 motor2325(
-    0x01,       // ESC_ID example
-    0x00,       // feedback ID
-    M_PI,
-    50.0f,
-    5.0f,
-    &pid2325      // 
-);
-
+/* ==================== M2006 ====================== */
+MotorM2006 motor2006(6, &pid2006, 0, 1);
 /* ==================== 两个 3508 ====================== */
 
-MotorM3508 motor3508_L(6, &pid3508_L, 0, 1); // 电机 ID = 1 → 使用控制帧0x200
+MotorM3508 motor3508_L(6, &pid3508_L, 0, 1); 
 MotorM3508 motor3508_R(7, &pid3508_R, 0, 1); 
 
 
@@ -80,7 +72,7 @@ extern "C" void test_task(void *argument)
     while (1) {
         
         /* DM2325: PID 输出 torque → MIT 控制 */
-        motor2325.angularVelocityClosedloopControl(tar2325);
+        motor2006.angularVelocityClosedloopControl(tar2325);
 
         /* M3508: PID 输出电流 */
         motor3508_L.angularVelocityClosedloopControl(tarL);
@@ -91,8 +83,8 @@ extern "C" void test_task(void *argument)
             uint32_t mb2325;
             HAL_CAN_AddTxMessage(
                 &hcan1,
-                motor2325.getMotorControlHeader(),
-                motor2325.getMotorControlData(),
+                motor2006.getMotorControlHeader(),
+                motor2006.getMotorControlData(),
                 &mb2325);
         }
 
@@ -116,7 +108,7 @@ extern "C" void test_task(void *argument)
 
 extern "C" void can1RxCallback(can_rx_message_t *msg)
 {
-    motor2325.decodeCanRxMessageFromISR(msg);
+    motor2006.decodeCanRxMessageFromISR(msg);
     motor3508_L.decodeCanRxMessageFromISR(msg);
     motor3508_R.decodeCanRxMessageFromISR(msg);
 }
