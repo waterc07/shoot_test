@@ -6,13 +6,13 @@
  *   + 2×M3508 摩擦轮（软启动，校准阶段强制停止）
  *   + DR16 遥控控制（参考靶车代码的 UART ReceiveToIdle DMA 用法）
  *
- * 控制映射（可按你们习惯改）：
+ * 控制映射：
  * - 左拨杆：
- *   UP      : 全关（摩擦轮停、拨弹禁用）
+ *   UP      : 开摩擦轮 + 允许拨弹
  *   MIDDLE  : 只开摩擦轮
- *   DOWN    : 开摩擦轮 + 允许拨弹
+ *   DOWN    : 全关（摩擦轮停、拨弹禁用）
  * - 右拨杆：
- *   MIDDLE -> DOWN 的跳变事件：触发单发一次
+ *   随意的跳变事件：触发单发一次
  ******************************************************************************
  */
 
@@ -146,16 +146,19 @@ extern "C" void test_task(void *argument)
         } else {
             auto leftSwitch = dr16.getLeftSwitchStatus();
             if (leftSwitch == Dr16RemoteControl::SWITCH_ERROR) {
-                leftSwitch = Dr16RemoteControl::SWITCH_UP;
+                leftSwitch = Dr16RemoteControl::SWITCH_DOWN;
             }
-            frictionOn    = (leftSwitch != Dr16RemoteControl::SWITCH_UP);
-            feederEnabled = (leftSwitch == Dr16RemoteControl::SWITCH_DOWN);
+            frictionOn    = (leftSwitch != Dr16RemoteControl::SWITCH_DOWN);
+            feederEnabled = (leftSwitch == Dr16RemoteControl::SWITCH_UP);
         }
 
         bool singleShotTrigger = false;
         if (isDr16Connected) {
             singleShotTrigger =
-                (dr16.getRightSwitchEvent() == Dr16RemoteControl::SWITCH_TOGGLE_MIDDLE_DOWN);
+                (dr16.getRightSwitchEvent() == Dr16RemoteControl::SWITCH_TOGGLE_MIDDLE_DOWN ||
+                 dr16.getRightSwitchEvent() == Dr16RemoteControl::SWITCH_TOGGLE_UP_MIDDLE ||
+                 dr16.getRightSwitchEvent() == Dr16RemoteControl::SWITCH_TOGGLE_MIDDLE_UP ||
+                 dr16.getRightSwitchEvent() == Dr16RemoteControl::SWITCH_TOGGLE_DOWN_MIDDLE);
         }
 
         /* ==================== 摩擦轮软启动（校准阶段强制停止） ==================== */
